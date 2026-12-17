@@ -91,6 +91,41 @@ mod vested_amount_properties {
 
             prop_assert_eq!(at_revocation, after);
         }
+
+        /// Percentage is always a basis-point value in the closed interval
+        /// [0, 10_000], regardless of schedule shape or timestamp.
+        #[test]
+        fn percent_vested_is_bounded(
+            total in 1i128..=1_000_000_000_000,
+            start in 0u64..=1_000_000_000,
+            duration in 1u64..=10_000_000,
+            cliff_frac in 0u64..=100,
+            offset in 0u64..=20_000_000,
+        ) {
+            let env = Env::default();
+            let cliff = duration.saturating_mul(cliff_frac) / 100;
+            let grant = Grant { total, start, cliff, duration, ..arb_grant(&env) };
+            let percentage = grant.percent_vested_bps(start.saturating_add(offset)).unwrap();
+            prop_assert!((0..=10_000).contains(&percentage));
+        }
+
+        /// Vested and unvested portions partition the original grant exactly.
+        #[test]
+        fn unvested_complements_vested(
+            total in 1i128..=1_000_000_000_000,
+            start in 0u64..=1_000_000_000,
+            duration in 1u64..=10_000_000,
+            cliff_frac in 0u64..=100,
+            offset in 0u64..=20_000_000,
+        ) {
+            let env = Env::default();
+            let cliff = duration.saturating_mul(cliff_frac) / 100;
+            let grant = Grant { total, start, cliff, duration, ..arb_grant(&env) };
+            let at = start.saturating_add(offset);
+            let vested = grant.vested_amount(at).unwrap();
+            let unvested = grant.unvested(at).unwrap();
+            prop_assert_eq!(vested + unvested, total);
+        }
     }
 }
 
