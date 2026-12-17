@@ -41,11 +41,10 @@ impl BatchPayoutContract {
         memo: Option<BytesN<32>>,
     ) -> Result<Receipt, Error> {
         let count = Self::check_size(&recipients)?;
-        let contract_address = env.current_contract_address();
 
         let mut total: i128 = 0;
         for payment in recipients.iter() {
-            auth::require_distinct(&payment.to, &contract_address)?;
+            auth::require_not_self(&env, &payment.to)?;
             if only_eoa && is_contract_addr(&env, &payment.to) {
                 return Err(Error::BatchRecipientIsContract);
             }
@@ -211,11 +210,10 @@ impl BatchPayoutContract {
     ) -> Result<Receipt, Error> {
         math::require_positive(total)?;
         let count = Self::check_size_of(shares.len())?;
-        let contract_address = env.current_contract_address();
 
         let mut bps_sum: u32 = 0;
         for (to, bps) in shares.iter() {
-            auth::require_distinct(&to, &contract_address)?;
+            auth::require_not_self(&env, &to)?;
             if only_eoa && is_contract_addr(&env, &to) {
                 return Err(Error::BatchRecipientIsContract);
             }
@@ -277,11 +275,10 @@ impl BatchPayoutContract {
         only_eoa: bool,
     ) -> Result<Receipt, Error> {
         let count = Self::check_size_multi(&payments)?;
-        let contract_address = env.current_contract_address();
 
         let mut total: i128 = 0;
         for payment in payments.iter() {
-            auth::require_distinct(&payment.to, &contract_address)?;
+            auth::require_not_self(&env, &payment.to)?;
             if only_eoa && is_contract_addr(&env, &payment.to) {
                 return Err(Error::BatchRecipientIsContract);
             }
@@ -327,10 +324,9 @@ impl BatchPayoutContract {
     /// a contract-address recipient.
     pub fn preview(env: Env, recipients: Vec<Payment>, only_eoa: bool) -> Result<Receipt, Error> {
         let count = Self::check_size(&recipients)?;
-        let contract_address = env.current_contract_address();
         let mut total: i128 = 0;
         for payment in recipients.iter() {
-            auth::require_distinct(&payment.to, &contract_address)?;
+            auth::require_not_self(&env, &payment.to)?;
             if only_eoa && is_contract_addr(&env, &payment.to) {
                 return Err(Error::BatchRecipientIsContract);
             }
@@ -359,9 +355,8 @@ impl BatchPayoutContract {
     /// address. Shared by `execute_equal`, `execute_equal_split` and
     /// `preview_equal`.
     fn check_recipients(env: &Env, recipients: &Vec<Address>, only_eoa: bool) -> Result<(), Error> {
-        let contract_address = env.current_contract_address();
         for to in recipients.iter() {
-            auth::require_distinct(&to, &contract_address)?;
+            auth::require_not_self(&env, &to)?;
             if only_eoa && is_contract_addr(env, &to) {
                 return Err(Error::BatchRecipientIsContract);
             }
