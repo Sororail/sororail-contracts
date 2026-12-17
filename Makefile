@@ -83,6 +83,19 @@ check-event-docs:
 
 ci: fmt-check lint test build check-error-docs check-event-docs check-deployments check-wasm-sizes check-storage-footprint
 
+# Run the principal CI checks locally. Requires the pinned toolchain,
+# wasm32v1-none target, cargo-nextest, Stellar CLI and jq.
+.PHONY: ci-local
+ci-local:
+	$(MAKE) fmt-check
+	$(MAKE) lint
+	$(MAKE) test
+	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+	$(MAKE) verify-deployments check-error-docs check-event-docs check-deployments check-storage-footprint
+	$(MAKE) wasm-size
+	$(MAKE) specs
+	bash scripts/audit-error-variant-coverage.sh
+
 check-deployments:
 	./scripts/check_deployments.sh
 
