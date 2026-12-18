@@ -81,7 +81,7 @@ check-error-docs:
 check-event-docs:
 	./scripts/check_event_docs.sh
 
-ci: fmt-check lint test build check-error-docs check-event-docs check-deployments check-wasm-sizes check-storage-footprint
+ci: fmt-check lint test build check-error-docs check-event-docs check-spec-manifest check-deployments check-wasm-sizes check-storage-footprint
 
 check-deployments:
 	./scripts/check_deployments.sh
@@ -147,6 +147,12 @@ update-spec-snapshots: build
 
 # Diff each contract's current spec against its committed snapshot and fail on
 # any drift. Silently skips if stellar CLI is not installed.
+spec-manifest:
+	scripts/spec_manifest.sh > docs/spec-manifest.txt
+
+check-spec-manifest:
+	scripts/spec_manifest.sh --check
+
 check-spec-snapshots:
 	@bash scripts/check_spec_snapshots.sh
 

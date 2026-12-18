@@ -30,3 +30,10 @@ path = "fuzz_targets/fuzz_split_bps.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "fuzz_stream_accrued_at"
+path = "fuzz_targets/fuzz_stream_accrued_at.rs"
+test = false
+doc = false
+bench = false
