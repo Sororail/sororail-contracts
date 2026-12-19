@@ -3,7 +3,7 @@
 #![allow(clippy::arithmetic_side_effects)]
 
 use soroban_sdk::{
-    testutils::{Address as _, AuthorizedFunction, AuthorizedInvocation, Auths as _, Events as _},
+    testutils::{Address as _, AuthorizedFunction, AuthorizedInvocation, Events as _},
     token::{StellarAssetClient, TokenClient},
     vec, Address, BytesN, Env, Event, IntoVal, Symbol, Vec,
 };
@@ -795,13 +795,38 @@ fn every_batch_entry_point_uses_the_reported_recipient_cap() {
         });
     }
 
-    assert_eq!(f.client.try_execute(&f.funder, &f.token.address, &payments, &false, &None), Err(Ok(Error::BatchTooLarge)));
-    assert_eq!(f.client.try_execute_equal(&f.funder, &f.token.address, &too_many, &1, &false, &None), Err(Ok(Error::BatchTooLarge)));
-    assert_eq!(f.client.try_execute_equal_split(&f.funder, &f.token.address, &too_many, &1, &false, &None), Err(Ok(Error::BatchTooLarge)));
-    assert_eq!(f.client.try_execute_weighted(&f.funder, &f.token.address, &1, &shares, &false, &None), Err(Ok(Error::BatchTooLarge)));
-    assert_eq!(f.client.try_execute_many_tokens(&f.funder, &multi, &false), Err(Ok(Error::BatchTooLarge)));
-    assert_eq!(f.client.try_preview(&payments, &false), Err(Ok(Error::BatchTooLarge)));
-    assert_eq!(f.client.try_preview_equal(&too_many, &1, &false), Err(Ok(Error::BatchTooLarge)));
+    assert_eq!(
+        f.client
+            .try_execute(&f.funder, &f.token.address, &payments, &false, &None),
+        Err(Ok(Error::BatchTooLarge))
+    );
+    assert_eq!(
+        f.client
+            .try_execute_equal(&f.funder, &f.token.address, &too_many, &1, &false, &None),
+        Err(Ok(Error::BatchTooLarge))
+    );
+    assert_eq!(
+        f.client
+            .try_execute_equal_split(&f.funder, &f.token.address, &too_many, &1, &false, &None),
+        Err(Ok(Error::BatchTooLarge))
+    );
+    assert_eq!(
+        f.client
+            .try_execute_weighted(&f.funder, &f.token.address, &1, &shares, &false, &None),
+        Err(Ok(Error::BatchTooLarge))
+    );
+    assert_eq!(
+        f.client.try_execute_many_tokens(&f.funder, &multi, &false),
+        Err(Ok(Error::BatchTooLarge))
+    );
+    assert_eq!(
+        f.client.try_preview(&payments, &false),
+        Err(Ok(Error::BatchTooLarge))
+    );
+    assert_eq!(
+        f.client.try_preview_equal(&too_many, &1, &false),
+        Err(Ok(Error::BatchTooLarge))
+    );
 }
 
 #[test]
@@ -811,11 +836,26 @@ fn every_preview_entry_point_accepts_exactly_max_recipients() {
     let payments = f.payments(MAX_RECIPIENTS, 1);
     let mut shares = Vec::new(&f.env);
     for (index, address) in (0u32..).zip(recipients.iter()) {
-        shares.push_back((address, if index + 1 == MAX_RECIPIENTS { 1_0000 - index } else { 1 }));
+        shares.push_back((
+            address,
+            if index + 1 == MAX_RECIPIENTS {
+                1_0000 - index
+            } else {
+                1
+            },
+        ));
     }
-    assert_eq!(f.client.preview(&payments, &false).unwrap().count, MAX_RECIPIENTS);
-    assert_eq!(f.client.preview_equal(&recipients, &1, &false).unwrap().count, MAX_RECIPIENTS);
-    assert_eq!(f.client.execute_weighted(&f.funder, &f.token.address, &1_0000, &shares, &false, &None).count, MAX_RECIPIENTS);
+    assert_eq!(f.client.preview(&payments, &false).count, MAX_RECIPIENTS);
+    assert_eq!(
+        f.client.preview_equal(&recipients, &1, &false).count,
+        MAX_RECIPIENTS
+    );
+    assert_eq!(
+        f.client
+            .execute_weighted(&f.funder, &f.token.address, &1_0000, &shares, &false, &None)
+            .count,
+        MAX_RECIPIENTS
+    );
 }
 
 #[test]
@@ -826,14 +866,8 @@ fn weighted_validation_checks_share_sum_before_recipient_validation() {
     // but the malformed aggregate must be reported first.
     shares.push_back((f.client.address.clone(), 1u32));
     assert_eq!(
-        f.client.try_execute_weighted(
-            &f.funder,
-            &f.token.address,
-            &100,
-            &shares,
-            &false,
-            &None,
-        ),
+        f.client
+            .try_execute_weighted(&f.funder, &f.token.address, &100, &shares, &false, &None,),
         Err(Ok(Error::InvalidBasisPoints))
     );
 }
@@ -949,7 +983,7 @@ fn measure_execute_cost(n: u32) -> (u64, u64) {
     let mut budget = env.cost_estimate().budget();
     budget.reset_unlimited();
     budget.reset_tracker();
-    let receipt = client.execute(&funder, &token, &recipients, &false);
+    let receipt = client.execute(&funder, &token, &recipients, &false, &None);
     assert_eq!(receipt.count, n);
 
     let budget = env.cost_estimate().budget();
@@ -1040,6 +1074,169 @@ fn per_recipient_cost_grows_linearly() {
     );
 }
 
+// ------------------------- #538: heavier paths at MAX_RECIPIENTS, measured
+
+/// What one invocation at `MAX_RECIPIENTS` consumed, as measured below.
+///
+/// `MAX_RECIPIENTS` was sized against `execute_equal` (simple transfers).
+/// `execute_weighted` does a `mul_bps` and builds a payout vector per line,
+/// and `execute_many_tokens` can touch a different token contract per line,
+/// so both are measured on their own here. `Env::default()` enforces the
+/// Mainnet per-invocation resource limits snapshotted in soroban-sdk 27.0.6
+/// (400M instructions, 40 MiB memory, 200 disk-read and 200 write entries,
+/// 132,096 write bytes), so an over-limit run fails the test, not just the
+/// assertions.
+///
+/// The contract runs as native Rust here, not Wasm, so VM instantiation and
+/// Wasm execution costs are not included; the figures are a floor, which is
+/// why the comparison against the limits is left with wide headroom.
+#[derive(Debug)]
+struct AtCap {
+    instructions: i64,
+    mem_bytes: i64,
+    disk_read_entries: u32,
+    write_entries: u32,
+    write_bytes: u32,
+}
+
+/// Fails if `measured` rose more than 10% above what was recorded. A rise
+/// means the path got heavier: re-measure, update the recording, and check
+/// that the cap still fits.
+fn assert_within_recorded(path: &str, env: &Env, recorded: &AtCap) {
+    let r = env.cost_estimate().resources();
+    let measured = AtCap {
+        instructions: r.instructions,
+        mem_bytes: r.mem_bytes,
+        disk_read_entries: r.disk_read_entries,
+        write_entries: r.write_entries,
+        write_bytes: r.write_bytes,
+    };
+    let ceiling = |v: i64| v + v / 10;
+    let ceiling_u32 = |v: u32| v + v / 10;
+    std::println!(
+        "{path} at {MAX_RECIPIENTS}: instructions={} mem_bytes={} disk_read_entries={} write_entries={} write_bytes={}",
+        measured.instructions,
+        measured.mem_bytes,
+        measured.disk_read_entries,
+        measured.write_entries,
+        measured.write_bytes,
+    );
+    assert!(
+        measured.instructions <= ceiling(recorded.instructions),
+        "{path}: instructions {} > recorded {}",
+        measured.instructions,
+        recorded.instructions
+    );
+    assert!(
+        measured.mem_bytes <= ceiling(recorded.mem_bytes),
+        "{path}: mem_bytes {} > recorded {}",
+        measured.mem_bytes,
+        recorded.mem_bytes
+    );
+    assert!(
+        measured.disk_read_entries <= ceiling_u32(recorded.disk_read_entries),
+        "{path}: disk_read_entries {} > recorded {}",
+        measured.disk_read_entries,
+        recorded.disk_read_entries
+    );
+    assert!(
+        measured.write_entries <= ceiling_u32(recorded.write_entries),
+        "{path}: write_entries {} > recorded {}",
+        measured.write_entries,
+        recorded.write_entries
+    );
+    assert!(
+        measured.write_bytes <= ceiling_u32(recorded.write_bytes),
+        "{path}: write_bytes {} > recorded {}",
+        measured.write_bytes,
+        recorded.write_bytes
+    );
+}
+
+/// A fresh environment with Mainnet invocation limits enforced, a funded
+/// funder, and `tokens` distinct Stellar Asset Contracts.
+fn at_cap_env(
+    tokens: u32,
+) -> (
+    Env,
+    Address,
+    std::vec::Vec<Address>,
+    BatchPayoutContractClient<'static>,
+) {
+    let env = Env::default();
+    env.mock_all_auths();
+    let funder = Address::generate(&env);
+    let token_addresses = (0..tokens)
+        .map(|_| {
+            let token = env
+                .register_stellar_asset_contract_v2(Address::generate(&env))
+                .address();
+            StellarAssetClient::new(&env, &token).mint(&funder, &MINT);
+            token
+        })
+        .collect();
+    let client = BatchPayoutContractClient::new(&env, &env.register(BatchPayoutContract, ()));
+    // Set-up above is not part of the measured call.
+    env.cost_estimate().budget().reset_unlimited();
+    (env, funder, token_addresses, client)
+}
+
+#[test]
+fn execute_weighted_fits_the_budget_at_max_recipients() {
+    // Recorded with soroban-sdk 27.0.6 on 2026-12-19.
+    // 2.2% of the instruction limit and 42 of 200 write entries: the cap
+    // does not need lowering for this path.
+    const RECORDED: AtCap = AtCap {
+        instructions: 8_846_980,
+        mem_bytes: 1_145_024,
+        disk_read_entries: 1,
+        write_entries: 42,
+        write_bytes: 9_256,
+    };
+    let (env, funder, tokens, client) = at_cap_env(1);
+    let mut shares = Vec::new(&env);
+    // 40 x 250 bps. An odd total makes every line truncate, so the last
+    // line's dust path is exercised too.
+    for _ in 0..MAX_RECIPIENTS {
+        shares.push_back((Address::generate(&env), 10_000 / MAX_RECIPIENTS));
+    }
+
+    let receipt = client.execute_weighted(&funder, &tokens[0], &1_000_003, &shares, &false, &None);
+    assert_eq!(receipt.count, MAX_RECIPIENTS);
+    assert_eq!(receipt.total, 1_000_003);
+    assert_within_recorded("execute_weighted", &env, &RECORDED);
+}
+
+#[test]
+fn execute_many_tokens_fits_the_budget_at_max_recipients() {
+    // Worst case: every line draws from a different token contract.
+    // Recorded with soroban-sdk 27.0.6 on 2026-12-19.
+    // 3.3% of the instruction limit, 81 of 200 write entries and 40 of 200
+    // disk reads (one per token): the cap does not need lowering for this
+    // path either.
+    const RECORDED: AtCap = AtCap {
+        instructions: 13_191_426,
+        mem_bytes: 4_830_602,
+        disk_read_entries: 40,
+        write_entries: 81,
+        write_bytes: 17_992,
+    };
+    let (env, funder, tokens, client) = at_cap_env(MAX_RECIPIENTS);
+    let mut payments = Vec::new(&env);
+    for token in &tokens {
+        payments.push_back(MultiTokenPayment {
+            token: token.clone(),
+            to: Address::generate(&env),
+            amount: 7,
+        });
+    }
+
+    let receipt = client.execute_many_tokens(&funder, &payments, &false);
+    assert_eq!(receipt.count, MAX_RECIPIENTS);
+    assert_eq!(receipt.total, 7 * i128::from(MAX_RECIPIENTS));
+    assert_within_recorded("execute_many_tokens", &env, &RECORDED);
+}
+
 // ------------------------------------------------ #435: env.auths() assertions
 
 #[test]
@@ -1112,7 +1309,7 @@ fn execute_equal_records_the_exact_authorised_invocation() {
             AuthorizedInvocation {
                 function: AuthorizedFunction::Contract((
                     f.client.address.clone(),
-                    soroban_sdk::symbol_short!("execute_equal"),
+                    Symbol::new(&f.env, "execute_equal"),
                     (
                         &f.funder,
                         &f.token.address,
@@ -1142,7 +1339,7 @@ fn execute_many_tokens_records_the_exact_authorised_invocation() {
     let te = TestEnv::new();
     let (token_a, funder) = te.make_token(MINT);
     let (token_b, _) = te.make_token(0);
-    te.mint(&token_b, &funder, MINT);
+    te.mint(&token_b.address, &funder, MINT);
     let env = te.env().clone();
     let client = BatchPayoutContractClient::new(&env, &env.register(BatchPayoutContract, ()));
 
@@ -1172,7 +1369,7 @@ fn execute_many_tokens_records_the_exact_authorised_invocation() {
         auth_inv.function,
         AuthorizedFunction::Contract((
             client.address.clone(),
-            soroban_sdk::symbol_short!("execute_many_tokens"),
+            Symbol::new(&env, "execute_many_tokens"),
             (&funder, &payments, &false).into_val(&env),
         ))
     );
@@ -1290,7 +1487,7 @@ fn execute_many_tokens_pays_each_recipient_from_their_own_token() {
     let te = TestEnv::new();
     let (token_a, funder) = te.make_token(MINT);
     let (token_b, _) = te.make_token(0);
-    te.mint(&token_b, &funder, MINT);
+    te.mint(&token_b.address, &funder, MINT);
     let env = te.env().clone();
     let client = BatchPayoutContractClient::new(&env, &env.register(BatchPayoutContract, ()));
     let token_a_client = TokenClient::new(&env, &token_a.address);
@@ -1499,26 +1696,6 @@ fn memo(env: &Env, byte: u8) -> Option<BytesN<32>> {
     Some(BytesN::from_array(env, &[byte; 32]))
 }
 
-/// Seeded xorshift, as in `sororail_common::math`'s property tests: no new
-/// dependency, fully deterministic.
-struct Xorshift(u64);
-
-impl Xorshift {
-    fn next_u64(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        x
-    }
-
-    /// Uniform in `[lo, hi]`.
-    fn next_in(&mut self, lo: u64, hi: u64) -> u64 {
-        lo + self.next_u64() % (hi - lo + 1)
-    }
-}
-
 // ------------------------------------------------- #424: execute_weighted
 
 fn shares_of(env: &Env, bps: &[u32]) -> Vec<(Address, u32)> {
@@ -1634,58 +1811,146 @@ fn execute_weighted_rejects_invalid_batches_before_moving_anything() {
     assert_eq!(f.token.balance(&f.funder), MINT);
 }
 
+/// #536: a zero share is rejected wherever it sits, including the last
+/// position, which would otherwise absorb the dust while being owed nothing.
 #[test]
-fn execute_weighted_zero_share_pays_nothing_but_counts() {
+fn execute_weighted_rejects_a_zero_share_first_middle_or_last() {
     let f = Fixture::new();
-    let shares = shares_of(&f.env, &[0, 10_000]);
-    let receipt =
-        f.client
-            .execute_weighted(&f.funder, &f.token.address, &500, &shares, &false, &None);
-    assert_eq!(receipt.count, 2);
-    assert_eq!(f.token.balance(&shares.get(0).unwrap().0), 0);
-    assert_eq!(f.token.balance(&shares.get(1).unwrap().0), 500);
+    for (position, bps) in [
+        ("first", [0u32, 5_000, 5_000]),
+        ("middle", [5_000, 0, 5_000]),
+        ("last", [5_000, 5_000, 0]),
+    ] {
+        let shares = shares_of(&f.env, &bps);
+        assert_eq!(
+            f.client.try_execute_weighted(
+                &f.funder,
+                &f.token.address,
+                &1_001,
+                &shares,
+                &false,
+                &None,
+            ),
+            Err(Ok(Error::InvalidBasisPoints)),
+            "zero share {position}: {bps:?}"
+        );
+        for (to, _) in shares.iter() {
+            assert_eq!(f.token.balance(&to), 0, "zero share {position}");
+        }
+    }
+    assert_eq!(f.token.balance(&f.funder), MINT);
+    assert_eq!(f.token.balance(&f.client.address), 0);
 }
 
-/// Property: for any total and any basis-point partition summing to 10_000,
-/// the payouts sum to exactly `total` (checked by balances), and the receipt
-/// reports `total`.
+/// #536: the zero-share check is part of the share validation, so it is
+/// reported before recipient validation, like a bad sum.
 #[test]
-fn execute_weighted_payouts_always_sum_to_total() {
-    let mut rng = Xorshift(0x424_u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-    for _ in 0..64 {
-        let f = Fixture::new();
-        let n = rng.next_in(1, 12) as usize;
-        let total = rng.next_in(1, MINT as u64) as i128;
+fn execute_weighted_reports_a_zero_share_before_recipient_validation() {
+    let f = Fixture::new();
+    let shares = vec![
+        &f.env,
+        (f.client.address.clone(), 10_000u32),
+        (Address::generate(&f.env), 0u32),
+    ];
+    assert_eq!(
+        f.client
+            .try_execute_weighted(&f.funder, &f.token.address, &100, &shares, &false, &None),
+        Err(Ok(Error::InvalidBasisPoints))
+    );
+}
 
-        // n - 1 random cut points in [0, 10_000] give n shares summing to 10_000.
-        let mut cuts: std::vec::Vec<u32> =
-            (0..n - 1).map(|_| rng.next_in(0, 10_000) as u32).collect();
-        cuts.sort_unstable();
-        let mut bps = std::vec::Vec::with_capacity(n);
-        let mut prev = 0u32;
-        for c in cuts {
-            bps.push(c - prev);
-            prev = c;
-        }
-        bps.push(10_000 - prev);
+/// A positive share can still truncate to a zero payout when `total` is
+/// small. That line moves nothing, is counted, and the last recipient takes
+/// its amount.
+#[test]
+fn execute_weighted_small_total_truncates_a_positive_share_to_zero() {
+    let f = Fixture::new();
+    let shares = shares_of(&f.env, &[1, 9_999]);
+    let receipt =
+        f.client
+            .execute_weighted(&f.funder, &f.token.address, &5, &shares, &false, &None);
+    assert_eq!(receipt.count, 2);
+    assert_eq!(f.token.balance(&shares.get(0).unwrap().0), 0);
+    assert_eq!(f.token.balance(&shares.get(1).unwrap().0), 5);
+}
 
-        let shares = shares_of(&f.env, &bps);
-        let receipt =
-            f.client
-                .execute_weighted(&f.funder, &f.token.address, &total, &shares, &false, &None);
-        assert_eq!(receipt.total, total);
-        assert_eq!(receipt.count, n as u32);
+// ------------------------------- #537: execute_weighted conservation property
 
-        let mut paid: i128 = 0;
-        for (i, (to, b)) in shares.iter().enumerate() {
-            let got = f.token.balance(&to);
-            if i + 1 < n {
-                assert_eq!(got, total * i128::from(b) / 10_000, "line {i}");
+mod weighted_conservation {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Positive basis-point shares summing to exactly `10_000`, between one
+    /// and `MAX_RECIPIENTS` of them: `n - 1` distinct cut points in
+    /// `1..10_000` split the range into `n` non-empty pieces.
+    fn arb_shares() -> impl Strategy<Value = std::vec::Vec<u32>> {
+        (1..=MAX_RECIPIENTS as usize).prop_flat_map(|n| {
+            prop::sample::subsequence((1..10_000u32).collect::<std::vec::Vec<_>>(), n - 1).prop_map(
+                |cuts| {
+                    let mut bps = std::vec::Vec::with_capacity(cuts.len() + 1);
+                    let mut prev = 0u32;
+                    for c in cuts {
+                        bps.push(c - prev);
+                        prev = c;
+                    }
+                    bps.push(10_000 - prev);
+                    bps
+                },
+            )
+        })
+    }
+
+    /// Small totals hit the truncate-to-zero case; large ones exercise
+    /// `mul_bps` on big values. Both stay within the funder's balance.
+    fn arb_total() -> impl Strategy<Value = i128> {
+        prop_oneof![1i128..=100, 1i128..=MINT]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        /// For any positive shares summing to `10_000` and any positive
+        /// `total`: the recipients' balances sum to exactly `total`, no
+        /// payout is negative, every line but the last gets
+        /// `total * bps / 10_000` (truncated), the funder loses exactly
+        /// `total`, the contract keeps nothing, and the receipt reports
+        /// `total` and the line count.
+        #[test]
+        fn execute_weighted_payouts_always_sum_to_total(
+            bps in arb_shares(),
+            total in arb_total(),
+        ) {
+            prop_assert_eq!(bps.iter().sum::<u32>(), 10_000);
+            prop_assert!(bps.iter().all(|&b| b > 0));
+
+            let f = Fixture::new();
+            let shares = shares_of(&f.env, &bps);
+            let receipt = f.client.execute_weighted(
+                &f.funder,
+                &f.token.address,
+                &total,
+                &shares,
+                &false,
+                &None,
+            );
+            prop_assert_eq!(receipt.total, total);
+            prop_assert_eq!(receipt.count, u32::try_from(bps.len()).unwrap());
+
+            let last = bps.len() - 1;
+            let mut paid: i128 = 0;
+            for (i, (to, b)) in shares.iter().enumerate() {
+                let got = f.token.balance(&to);
+                prop_assert!(got >= 0, "line {} paid {}", i, got);
+                if i < last {
+                    prop_assert_eq!(got, total * i128::from(b) / 10_000, "line {}", i);
+                }
+                paid += got;
             }
-            paid += got;
+            prop_assert_eq!(paid, total);
+            prop_assert_eq!(f.token.balance(&f.funder), MINT - total);
+            prop_assert_eq!(f.token.balance(&f.client.address), 0);
         }
-        assert_eq!(paid, total, "total {total}, shares {bps:?}");
-        assert_eq!(f.token.balance(&f.funder), MINT - total);
     }
 }
 
@@ -1907,4 +2172,3 @@ fn preview_equal_rejects_exactly_what_execute_equal_split_rejects() {
     }
     assert_eq!(f.token.balance(&f.funder), MINT);
 }
-

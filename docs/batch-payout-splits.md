@@ -35,8 +35,9 @@ same `EqualSplitReceipt { count, total, amount_each, dust, memo }` (with
 
 ## Weighted split (`execute_weighted`)
 
-`shares` pairs each recipient with basis points (`10_000` = 100%). They must
-sum to exactly `10_000`, otherwise the call fails with `InvalidBasisPoints`.
+`shares` pairs each recipient with basis points (`10_000` = 100%). Every
+share must be positive and they must sum to exactly `10_000`, otherwise the
+call fails with `InvalidBasisPoints`.
 
 ```
 recipient[i]    receives mul_bps(total, bps[i])          for i < count - 1
@@ -45,7 +46,16 @@ recipient[last] receives total - sum(previous payouts)
 
 `mul_bps` truncates toward zero, so the last recipient absorbs at most
 `count - 1` units of dust. Put the recipient who should take the rounding
-last. A zero share is allowed and pays nothing.
+last.
+
+- **Zero shares are rejected.** A share of `0` in any position (first,
+  middle or last) fails with `InvalidBasisPoints` before anything moves. It
+  would otherwise be counted in the receipt without being owed anything, and
+  as the last line it would still receive the dust. Leave that recipient out
+  of `shares` instead.
+- **Small totals.** A positive share can still truncate to `0` when
+  `total * bps < 10_000`. That line makes no transfer but is counted, and its
+  amount ends up with the last recipient.
 
 ## Tests
 
@@ -56,4 +66,8 @@ balances. The tests are:
   `equal_split_total_smaller_than_recipient_count_*`
 - `preview_equal_agrees_with_execute_equal_split`, which runs a table of
   totals against a table of recipient counts
-- `execute_weighted_payouts_always_sum_to_total`, a seeded property test
+- `execute_weighted_payouts_always_sum_to_total`, a proptest over random
+  positive share sets summing to `10_000` (1 to `MAX_RECIPIENTS` lines) and
+  random totals, asserting the balances sum to `total` and no payout is
+  negative
+- `execute_weighted_rejects_a_zero_share_first_middle_or_last`

@@ -11,7 +11,7 @@
 //! | [`Error::InvalidAmount`] | any non-positive amount in the batch |
 //! | [`Error::IdenticalParties`] | a recipient that is this contract's own address |
 //! | [`Error::Overflow`] | the batch total exceeding `i128` |
-//! | [`Error::InvalidBasisPoints`] | `execute_weighted` shares not summing to exactly `10_000` |
+//! | [`Error::InvalidBasisPoints`] | `execute_weighted` shares containing a `0` or not summing to exactly `10_000` |
 //!
 //! # What is absent, and why
 //!

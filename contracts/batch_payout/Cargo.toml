@@ -19,6 +19,7 @@ sororail-common = { workspace = true }
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
 sororail-common = { workspace = true, features = ["testutils"] }
+proptest = { workspace = true }
 
 [lints]
 workspace = true

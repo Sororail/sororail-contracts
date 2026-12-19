@@ -180,9 +180,16 @@ impl BatchPayoutContract {
     /// transaction. The revenue-split shape: percentages rather than amounts.
     ///
     /// `shares` pairs each recipient with its share in basis points
-    /// (`10_000` = 100%). The shares must sum to exactly `10_000`, otherwise
-    /// the call fails with `InvalidBasisPoints` before anything moves. A zero
-    /// share is permitted; it pays nothing.
+    /// (`10_000` = 100%). Every share must be positive and the shares must sum
+    /// to exactly `10_000`, otherwise the call fails with `InvalidBasisPoints`
+    /// before anything moves.
+    ///
+    /// # Zero shares
+    ///
+    /// A share of `0` is rejected with `InvalidBasisPoints`, wherever it sits
+    /// in the list. A zero-share line would be counted in the receipt without
+    /// being owed anything, and in the last position it would still absorb
+    /// the dust below. Leave such a recipient out of `shares` instead.
     ///
     /// # The dust rule
     ///
@@ -191,10 +198,13 @@ impl BatchPayoutContract {
     /// receives `total` minus everything paid to the others, so it absorbs
     /// all truncation dust (at most `count - 1` units) and the payouts always
     /// sum to exactly `total`. List the recipient who should absorb rounding
-    /// last. A line whose payout is `0` makes no transfer but still counts.
+    /// last. A positive share can still truncate to a payout of `0` when
+    /// `total` is small (`total * bps < 10_000`); such a line makes no transfer
+    /// but still counts.
     ///
     /// Validation order: `total` positive (`InvalidAmount`), batch size
-    /// (`BatchEmpty` / `BatchTooLarge`), share sum (`InvalidBasisPoints`),
+    /// (`BatchEmpty` / `BatchTooLarge`), zero shares and share sum
+    /// (`InvalidBasisPoints`),
     /// then each recipient (`IdenticalParties`, or `BatchRecipientIsContract`
     /// when `only_eoa`).
     ///
@@ -218,6 +228,9 @@ impl BatchPayoutContract {
         // later line would also fail its address validation.
         let mut bps_sum: u32 = 0;
         for (_, bps) in shares.iter() {
+            if bps == 0 {
+                return Err(Error::InvalidBasisPoints);
+            }
             bps_sum = bps_sum.checked_add(bps).ok_or(Error::InvalidBasisPoints)?;
         }
         if bps_sum != math::MAX_BPS {
@@ -437,4 +450,3 @@ fn is_contract_addr(env: &Env, addr: &Address) -> bool {
     let xdr = addr.clone().to_xdr(env);
     xdr.get(3).map_or(false, |b| b == 1)
 }
-

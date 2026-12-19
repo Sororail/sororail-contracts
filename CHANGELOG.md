@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `batch_payout`: a proptest for `execute_weighted` conservation over random positive share sets and totals (#537); budget tests that record the measured cost of `execute_weighted` and `execute_many_tokens` (40 distinct tokens) at `MAX_RECIPIENTS` under the Mainnet invocation limits. Both fit, so the cap is unchanged (#538). The crate README gains a comparison table of every execute and preview entry point: arguments, dust handling, memo and limits (#539).
 - `stream::streamed_so_far()` and `stream::time_remaining()` expose the existing
   pure helpers as contract views backed by `load_view` (#570). `time_remaining`
   before `start` is `stop - at`, so it includes the waiting period before
@@ -99,6 +100,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behavior:** `batch_payout::execute_weighted` rejects a `0` share with `InvalidBasisPoints`, in any position, before anything moves. A zero-share line was previously counted in the receipt without being paid, and as the last line it still received the rounding dust. Callers that passed zero shares must drop those recipients from `shares` (#536).
 - **Breaking (ABI):** `escrow::State` gains a terminal `Cancelled = 6` variant, and `cancel` now ends in `Cancelled` instead of `Refunded`, so indexers can tell a never-funded escrow from a refunded one. Existing discriminants are unchanged. SDK note: clients decoding `State` must handle the new variant, and code that treated `Refunded` after `cancel` as the signal for a cancelled escrow must check `Cancelled` instead (#580).
 - `escrow::init` rejects its own contract address as `token` with `IdenticalParties`, matching `stream::create`, instead of failing later at `fund` (#579).
 - `escrow::DISPUTE_GRACE_PERIOD_SECONDS` is now a documented module-level constant, referenced from SECURITY.md (#581).
