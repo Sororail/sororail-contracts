@@ -11,6 +11,46 @@ pub struct BatchPayoutContract;
 
 #[contractimpl]
 impl BatchPayoutContract {
+    fn weighted_split(
+        env: &Env,
+        shares: &Vec<(Address, u32)>,
+        total: i128,
+        only_eoa: bool,
+    ) -> Result<Vec<i128>, Error> {
+        math::require_positive(total)?;
+        let count = Self::check_size_of(shares.len())?;
+        let contract_address = env.current_contract_address();
+        let mut bps_sum: u32 = 0;
+        for (_, bps) in shares.iter() {
+            if bps == 0 {
+                return Err(Error::InvalidBasisPoints);
+            }
+            bps_sum = bps_sum.checked_add(bps).ok_or(Error::InvalidBasisPoints)?;
+        }
+        if bps_sum != math::MAX_BPS {
+            return Err(Error::InvalidBasisPoints);
+        }
+        for (to, _) in shares.iter() {
+            auth::require_distinct(&to, &contract_address)?;
+            if only_eoa && is_contract_addr(env, &to) {
+                return Err(Error::BatchRecipientIsContract);
+            }
+        }
+        let last = count.saturating_sub(1);
+        let mut payouts = Vec::new(env);
+        let mut paid: i128 = 0;
+        for (i, (_, bps)) in (0u32..).zip(shares.iter()) {
+            let amount = if i == last {
+                math::sub(total, paid)?
+            } else {
+                math::mul_bps(total, bps)?
+            };
+            paid = math::add(paid, amount)?;
+            payouts.push_back(amount);
+        }
+        Ok(payouts)
+    }
+
     /// Pays each recipient their own amount, in one transaction.
     ///
     /// All-or-nothing: if any transfer fails, the host reverts the entire
@@ -219,43 +259,8 @@ impl BatchPayoutContract {
         only_eoa: bool,
         memo: Option<BytesN<32>>,
     ) -> Result<Receipt, Error> {
-        math::require_positive(total)?;
-        let count = Self::check_size_of(shares.len())?;
-        let contract_address = env.current_contract_address();
-
-        // Validate the aggregate before inspecting recipient-specific data.
-        // This makes malformed split definitions deterministic even when a
-        // later line would also fail its address validation.
-        let mut bps_sum: u32 = 0;
-        for (_, bps) in shares.iter() {
-            if bps == 0 {
-                return Err(Error::InvalidBasisPoints);
-            }
-            bps_sum = bps_sum.checked_add(bps).ok_or(Error::InvalidBasisPoints)?;
-        }
-        if bps_sum != math::MAX_BPS {
-            return Err(Error::InvalidBasisPoints);
-        }
-        for (to, _) in shares.iter() {
-            auth::require_distinct(&to, &contract_address)?;
-            if only_eoa && is_contract_addr(&env, &to) {
-                return Err(Error::BatchRecipientIsContract);
-            }
-        }
-
-        // Compute every payout before any money moves.
-        let last = count.saturating_sub(1);
-        let mut payouts: Vec<i128> = Vec::new(&env);
-        let mut paid: i128 = 0;
-        for (i, (_, bps)) in (0u32..).zip(shares.iter()) {
-            let amount = if i == last {
-                math::sub(total, paid)?
-            } else {
-                math::mul_bps(total, bps)?
-            };
-            paid = math::add(paid, amount)?;
-            payouts.push_back(amount);
-        }
+        let payouts = Self::weighted_split(&env, &shares, total, only_eoa)?;
+        let count = payouts.len();
 
         funder.require_auth();
 
@@ -269,6 +274,16 @@ impl BatchPayoutContract {
         Ok(Self::publish_executed(
             &env, funder, token, count, total, memo,
         ))
+    }
+
+    /// Computes the amounts `execute_weighted` would pay, without transfers.
+    pub fn preview_weighted(
+        env: Env,
+        total: i128,
+        shares: Vec<(Address, u32)>,
+        only_eoa: bool,
+    ) -> Result<Vec<i128>, Error> {
+        Self::weighted_split(&env, &shares, total, only_eoa)
     }
 
     /// Pays each recipient with its own token and amount, in one transaction.

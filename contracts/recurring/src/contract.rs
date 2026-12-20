@@ -325,6 +325,10 @@ impl RecurringContract {
             }
         }
 
+        let effective_from = authorization
+            .next_chargeable_at
+            .checked_add(authorization.period_seconds)
+            .ok_or(Error::InvalidTimeRange)?;
         let old_amount = authorization.amount_per_period;
         authorization.pending_amount_per_period = Some(new_amount);
         storage::save(&env, &authorization);
@@ -332,9 +336,26 @@ impl RecurringContract {
         events::AmountUpdated {
             old_amount,
             new_amount,
-            effective_from: authorization.next_chargeable_at + authorization.period_seconds,
+            effective_from,
         }
         .publish(&env);
+        Ok(())
+    }
+
+    /// Sets or clears the per-period amount ceiling. The payer must authorize
+    /// the change, and a ceiling cannot be lower than the current amount.
+    pub fn set_max_amount(env: Env, max_amount: Option<i128>) -> Result<(), Error> {
+        let mut authorization = storage::load(&env)?;
+        authorization.payer.require_auth();
+        if let Some(max) = max_amount {
+            math::require_positive(max)?;
+            let pending = authorization.pending_amount_per_period.unwrap_or(authorization.amount_per_period);
+            if max < authorization.amount_per_period || max < pending {
+                return Err(Error::InvalidAmount);
+            }
+        }
+        authorization.max_amount = max_amount;
+        storage::save(&env, &authorization);
         Ok(())
     }
 

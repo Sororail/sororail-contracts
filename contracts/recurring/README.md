@@ -22,6 +22,7 @@ first payment is never available until one full period after authorization.
 | Entry point | Caller | Effect |
 | --- | --- | --- |
 | `authorize` | payer | Records the cap and cadence. Requires payer auth. |
+| `set_max_amount` | payer | Sets or clears the `update_amount` ceiling; a set ceiling must be at least the current amount. |
 | `charge` | payee | Pulls one period's amount from payer to payee via `transfer_from`. |
 | `charge_up_to` | payee | Pulls up to the requested number of elapsed periods. |
 | `pause`, `resume` | payer | Pauses charging; `charge` fails with `RecurringPaused`. Paused time shifts the schedule later by the length of the pause. |

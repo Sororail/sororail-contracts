@@ -1747,6 +1747,35 @@ fn execute_weighted_pays_by_share_and_gives_dust_to_the_last_recipient() {
 }
 
 #[test]
+fn preview_weighted_matches_execution_for_totals_and_shares() {
+    for (total, bps) in [(1_001i128, [3_333u32, 3_333, 3_334]), (10_000, [2_500, 2_500, 5_000]), (2, [1, 1, 9_998])] {
+        let f = Fixture::new();
+        let addresses = f.addresses(3);
+        let shares = vec![&f.env,
+            (addresses.get(0).unwrap(), bps[0]),
+            (addresses.get(1).unwrap(), bps[1]),
+            (addresses.get(2).unwrap(), bps[2]),
+        ];
+        let preview = f.client.preview_weighted(&total, &shares, &false).unwrap();
+        let receipt = f.client.execute_weighted(&f.funder, &f.token.address, &total, &shares, &false, &None);
+        assert_eq!(preview.iter().sum::<i128>(), total);
+        assert_eq!(receipt.total, total);
+        for (address, amount) in addresses.iter().zip(preview.iter()) {
+            assert_eq!(f.token.balance(&address), amount);
+        }
+    }
+}
+
+#[test]
+fn is_contract_addr_distinguishes_account_and_contract_addresses() {
+    let env = Env::default();
+    let account = Address::generate(&env);
+    let contract = env.register(BatchPayoutContract, ());
+    assert!(!super::contract::is_contract_addr(&env, &account));
+    assert!(super::contract::is_contract_addr(&env, &contract));
+}
+
+#[test]
 fn execute_weighted_rejects_shares_not_summing_to_10_000() {
     let f = Fixture::new();
     for bad in [
