@@ -16,6 +16,8 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 num-bigint = "0.4"
 sororail-common = { path = ".." }
+soroban-sdk = { version = "27.0.6", features = ["testutils"] }
+sororail-stream = { path = "../../stream" }
 
 [[bin]]
 name = "fuzz_mul_div"
@@ -34,6 +36,13 @@ bench = false
 [[bin]]
 name = "fuzz_vested_amount"
 path = "fuzz_targets/fuzz_vested_amount.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_stream_accrued_at"
+path = "fuzz_targets/fuzz_stream_accrued_at.rs"
 test = false
 doc = false
 bench = false

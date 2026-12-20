@@ -309,3 +309,142 @@ pub fn deploy_fee_on_transfer_token(env: &Env, fee_bps: u32) -> (Address, Addres
     );
     (contract_id, sink)
 }
+
+// ── Fault-injecting token (#599, #600) ────────────────────────────────────────
+
+/// Storage keys for [`FaultyToken`].
+#[contracttype]
+#[derive(Clone)]
+pub enum FaultTokenKey {
+    /// `reject_zero` (bool): when set, a zero-value transfer panics (#599).
+    RejectZero,
+    /// `fail_recipient` (Option<Address>): transfers to this address panic (#600).
+    FailRecipient,
+    /// Per-address balance.
+    Balance(Address),
+}
+
+/// Mock token whose transfers can be made to fail on purpose.
+///
+/// Two faults, each off by default:
+/// * `set_reject_zero(true)`: a zero-value transfer panics. Use it to prove a
+///   zero-skip guard is load-bearing (#599): removing `if amount > 0` must fail a test.
+/// * `set_fail_recipient(Some(addr))`: a transfer to `addr` panics. Use it to prove
+///   a batch is atomic (#600): when one leg fails, no balance may change.
+///
+/// Only `transfer` and `balance` are implemented, since the contracts under test
+/// move funds with `transfer`.
+#[contract]
+pub struct FaultyToken;
+
+#[contractimpl]
+impl FaultyToken {
+    /// One-time setup with both faults configured.
+    pub fn init(env: Env, reject_zero: bool, fail_recipient: Option<Address>) {
+        let storage = env.storage().instance();
+        storage.set(&FaultTokenKey::RejectZero, &reject_zero);
+        storage.set(&FaultTokenKey::FailRecipient, &fail_recipient);
+    }
+
+    /// Test-only: turn the zero-value rejection on or off.
+    pub fn set_reject_zero(env: Env, reject: bool) {
+        env.storage().instance().set(&FaultTokenKey::RejectZero, &reject);
+    }
+
+    /// Test-only: choose the recipient whose incoming transfers fail, or `None`.
+    pub fn set_fail_recipient(env: Env, recipient: Option<Address>) {
+        env.storage().instance().set(&FaultTokenKey::FailRecipient, &recipient);
+    }
+
+    /// Test-only: credit `amount` to `to`.
+    pub fn mint_for_tests(env: Env, to: Address, amount: i128) {
+        assert!(amount >= 0, "mint_for_tests cannot mint negative");
+        let current = fault_read_balance(&env, &to);
+        fault_write_balance(&env, &to, current.checked_add(amount).expect("balance overflow"));
+    }
+
+    /// Returns the balance held by `id`.
+    pub fn balance(env: Env, id: Address) -> i128 {
+        fault_read_balance(&env, &id)
+    }
+
+    /// Moves `amount` from `from` to `to`. Panics on the configured faults; a panic
+    /// reverts the whole invocation, so no balance changes.
+    pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+        from.require_auth();
+        assert!(amount >= 0, "transfer amount must be non-negative");
+
+        let reject_zero: bool = env.storage().instance().get(&FaultTokenKey::RejectZero).unwrap_or(false);
+        if amount == 0 && reject_zero {
+            panic!("zero-value transfer rejected");
+        }
+        let fail_recipient: Option<Address> = env
+            .storage()
+            .instance()
+            .get(&FaultTokenKey::FailRecipient)
+            .unwrap_or(None);
+        if fail_recipient.as_ref() == Some(&to) {
+            panic!("transfer to failing recipient");
+        }
+
+        let from_balance = fault_read_balance(&env, &from);
+        assert!(from_balance >= amount, "insufficient balance");
+        fault_write_balance(&env, &from, from_balance - amount);
+        let to_balance = fault_read_balance(&env, &to);
+        fault_write_balance(&env, &to, to_balance.checked_add(amount).expect("balance overflow"));
+    }
+}
+
+fn fault_read_balance(env: &Env, id: &Address) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&FaultTokenKey::Balance(id.clone()))
+        .unwrap_or(0)
+}
+
+fn fault_write_balance(env: &Env, id: &Address, amount: i128) {
+    env.storage()
+        .persistent()
+        .set(&FaultTokenKey::Balance(id.clone()), &amount);
+}
+
+#[cfg(test)]
+mod faulty_token_smoke {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+
+    fn setup(reject_zero: bool, fail: Option<Address>) -> (Env, FaultyTokenClient<'static>, Address, Address) {
+        let env = Env::default();
+        env.mock_all_auths();
+        let id = env.register(FaultyToken, ());
+        let client = FaultyTokenClient::new(&env, &id);
+        let alice = Address::generate(&env);
+        let bob = Address::generate(&env);
+        client.init(&reject_zero, &fail);
+        client.mint_for_tests(&alice, &1_000);
+        (env, client, alice, bob)
+    }
+
+    #[test]
+    fn zero_transfer_is_rejected_when_enabled() {
+        let (_env, client, alice, bob) = setup(true, None);
+        assert!(client.try_transfer(&alice, &bob, &0).is_err());
+        assert_eq!(client.balance(&alice), 1_000);
+    }
+
+    #[test]
+    fn zero_transfer_is_allowed_by_default() {
+        let (_env, client, alice, bob) = setup(false, None);
+        client.transfer(&alice, &bob, &0);
+        assert_eq!(client.balance(&bob), 0);
+    }
+
+    #[test]
+    fn transfer_to_failing_recipient_moves_nothing() {
+        let (_env, client, alice, bob) = setup(false, None);
+        client.set_fail_recipient(&Some(bob.clone()));
+        assert!(client.try_transfer(&alice, &bob, &100).is_err());
+        assert_eq!(client.balance(&alice), 1_000);
+        assert_eq!(client.balance(&bob), 0);
+    }
+}
