@@ -1,0 +1,10 @@
+[advisories]
+# Transitive via soroban-sdk/soroban-env-host (host-side test/SDK deps).
+# Not reachable from deployed no_std WASM contract code.
+ignore = [
+    "RUSTSEC-2026-0387", # crypto-bigint: host-side soroban-env-host dep
+    "RUSTSEC-2026-0620", # curve25519-dalek: host-side soroban-env-host dep
+    "RUSTSEC-2026-0649", # serde_json: host-side soroban-env-host dep
+    "RUSTSEC-2026-0650", # serde_json: host-side soroban-env-host dep
+    "RUSTSEC-2026-0659", # serde_json: host-side soroban-env-host dep
+]

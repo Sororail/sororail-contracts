@@ -75,7 +75,7 @@ pub struct Receipt {
     /// id that ties this on-chain batch to an off-chain pay run. It is an
     /// argument of the entry point, so it is covered by the funder's
     /// authorization. `None` when the caller supplied none, and always `None`
-    /// from `preview` and `execute_many_tokens`, which take no memo.
+    /// from `preview`, which takes no memo.
     pub memo: Option<BytesN<32>>,
 }
 

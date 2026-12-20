@@ -264,10 +264,10 @@ should still review those warnings when they appear. PRs from forks follow
 the same rule: the action can't publish a check run there, so it prints the
 report to the job log and fails the job itself.
 
-No advisories are currently ignored. Ignoring one requires adding its
-`RUSTSEC-YYYY-NNNN` ID to the action's `ignore` input in `ci.yml`, together
-with a comment explaining why it doesn't affect these contracts, and it must
-go through normal review.
+Ignored advisories are listed in `.cargo/audit.toml` and mirrored in the
+`audit` job's `ignore` input in `ci.yml`, each with a comment explaining why
+the advisory does not affect these contracts. Adding a new ignore requires
+the same justification and must go through normal review.
 
 Adding CoinFabrik's Scout, an open-source static analyzer built for Soroban,
 is tracked as follow-up work.
