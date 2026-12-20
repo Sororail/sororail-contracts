@@ -816,7 +816,8 @@ fn every_batch_entry_point_uses_the_reported_recipient_cap() {
         Err(Ok(Error::BatchTooLarge))
     );
     assert_eq!(
-        f.client.try_execute_many_tokens(&f.funder, &multi, &false),
+        f.client
+            .try_execute_many_tokens(&f.funder, &multi, &false, &None),
         Err(Ok(Error::BatchTooLarge))
     );
     assert_eq!(
@@ -1231,7 +1232,7 @@ fn execute_many_tokens_fits_the_budget_at_max_recipients() {
         });
     }
 
-    let receipt = client.execute_many_tokens(&funder, &payments, &false);
+    let receipt = client.execute_many_tokens(&funder, &payments, &false, &None);
     assert_eq!(receipt.count, MAX_RECIPIENTS);
     assert_eq!(receipt.total, 7 * i128::from(MAX_RECIPIENTS));
     assert_within_recorded("execute_many_tokens", &env, &RECORDED);
@@ -1359,7 +1360,7 @@ fn execute_many_tokens_records_the_exact_authorised_invocation() {
         },
     ];
 
-    client.execute_many_tokens(&funder, &payments, &false);
+    client.execute_many_tokens(&funder, &payments, &false, &None);
 
     let auths = env.auths();
     assert_eq!(auths.len(), 1, "expected one top-level auth entry");
@@ -1370,7 +1371,7 @@ fn execute_many_tokens_records_the_exact_authorised_invocation() {
         AuthorizedFunction::Contract((
             client.address.clone(),
             Symbol::new(&env, "execute_many_tokens"),
-            (&funder, &payments, &false).into_val(&env),
+            (&funder, &payments, &false, &None::<BytesN<32>>).into_val(&env),
         ))
     );
     // Two sub-invocations: one token transfer per payment line.
@@ -1509,7 +1510,7 @@ fn execute_many_tokens_pays_each_recipient_from_their_own_token() {
         },
     ];
 
-    let receipt = client.execute_many_tokens(&funder, &payments, &false);
+    let receipt = client.execute_many_tokens(&funder, &payments, &false, &None);
 
     assert_eq!(
         receipt,
@@ -1544,7 +1545,7 @@ fn execute_many_tokens_emits_executed_many_event() {
         },
     ];
 
-    client.execute_many_tokens(&funder, &payments, &false);
+    client.execute_many_tokens(&funder, &payments, &false, &None);
 
     let all = env.events().all();
     let events = all.events();
@@ -1552,6 +1553,8 @@ fn execute_many_tokens_emits_executed_many_event() {
     let expected = ExecutedMany {
         funder: funder.clone(),
         count: 1,
+        token_totals: vec![&env, (token_a.address.clone(), 100)],
+        memo: None,
     };
     assert_eq!(last, &expected.to_xdr(&env, &client.address));
 }
@@ -1564,7 +1567,7 @@ fn execute_many_tokens_rejects_an_empty_batch() {
     let client = BatchPayoutContractClient::new(&env, &env.register(BatchPayoutContract, ()));
     let empty: Vec<MultiTokenPayment> = Vec::new(&env);
     assert_eq!(
-        client.try_execute_many_tokens(&funder, &empty, &false),
+        client.try_execute_many_tokens(&funder, &empty, &false, &None),
         Err(Ok(Error::BatchEmpty))
     );
 }
@@ -1585,7 +1588,7 @@ fn execute_many_tokens_rejects_a_batch_over_the_cap() {
         });
     }
     assert_eq!(
-        client.try_execute_many_tokens(&funder, &payments, &false),
+        client.try_execute_many_tokens(&funder, &payments, &false, &None),
         Err(Ok(Error::BatchTooLarge))
     );
 }
@@ -1606,9 +1609,54 @@ fn execute_many_tokens_rejects_non_positive_amount() {
         },
     ];
     assert_eq!(
-        client.try_execute_many_tokens(&funder, &payments, &false),
+        client.try_execute_many_tokens(&funder, &payments, &false, &None),
         Err(Ok(Error::InvalidAmount))
     );
+}
+
+#[test]
+fn execute_many_tokens_carries_memo_in_receipt_and_event() {
+    let te = TestEnv::new();
+    let (token_a, funder) = te.make_token(MINT);
+    let (token_b, _) = te.make_token(0);
+    te.mint(&token_b.address, &funder, MINT);
+    let env = te.env().clone();
+    let client = BatchPayoutContractClient::new(&env, &env.register(BatchPayoutContract, ()));
+
+    let memo_val = memo(&env, 7);
+    let payments = vec![
+        &env,
+        MultiTokenPayment {
+            token: token_a.address.clone(),
+            to: Address::generate(&env),
+            amount: 100,
+        },
+        MultiTokenPayment {
+            token: token_b.address.clone(),
+            to: Address::generate(&env),
+            amount: 200,
+        },
+    ];
+
+    let receipt = client.execute_many_tokens(&funder, &payments, &false, &memo_val);
+    let all = env.events().all();
+    let events = all.events();
+    let last = events.last().expect("no events emitted");
+    let expected = ExecutedMany {
+        funder: funder.clone(),
+        count: 2,
+        token_totals: vec![
+            &env,
+            (token_a.address.clone(), 100),
+            (token_b.address.clone(), 200),
+        ],
+        memo: memo_val.clone(),
+    };
+
+    assert_eq!(receipt.count, 2);
+    assert_eq!(receipt.total, 300);
+    assert_eq!(receipt.memo, memo_val);
+    assert_eq!(last, &expected.to_xdr(&env, &client.address));
 }
 
 #[test]
@@ -1627,7 +1675,7 @@ fn execute_many_tokens_rejects_payment_to_contract_address() {
         },
     ];
     assert_eq!(
-        client.try_execute_many_tokens(&funder, &payments, &false),
+        client.try_execute_many_tokens(&funder, &payments, &false, &None),
         Err(Ok(Error::IdenticalParties))
     );
 }
@@ -1649,7 +1697,7 @@ fn execute_many_tokens_rejects_contract_recipient_when_only_eoa_is_set() {
         },
     ];
     assert_eq!(
-        client.try_execute_many_tokens(&funder, &payments, &true),
+        client.try_execute_many_tokens(&funder, &payments, &true, &None),
         Err(Ok(Error::BatchRecipientIsContract))
     );
 }
@@ -1683,7 +1731,7 @@ fn execute_many_tokens_uses_all_or_nothing_semantics() {
     ];
 
     assert!(client
-        .try_execute_many_tokens(&funder, &payments, &false)
+        .try_execute_many_tokens(&funder, &payments, &false, &None)
         .is_err());
     // The first transfer was reverted along with the failed second one.
     assert_eq!(token_a_client.balance(&a), 0, "partial payout survived");

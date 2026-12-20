@@ -34,7 +34,7 @@ Every event emits topics in this order:
 | Contract | Event | Action topic | `#[topic]` field(s) | Data fields |
 |---|---|---|---|---|
 | `batch_payout` | `Executed` | `executed` | `funder` | `token`, `count`, `total`, `memo` |
-| `batch_payout` | `ExecutedMany` | `executed_many` | `funder` | `count` |
+| `batch_payout` | `ExecutedMany` | `executed_many` | `funder` | `count`, `token_totals`, `memo` |
 | `escrow` | `Created` | `created` | `depositor` | `beneficiary`, `token`, `amount`, `deadline`, `arbiter_fee_bps`, `dispute_timeout` |
 | `escrow` | `Funded` | `funded` | `depositor` | `amount` |
 | `escrow` | `Released` | `released` | `beneficiary` | `amount`, `released_by` |
@@ -91,10 +91,11 @@ rebuild the stream's economics from that event alone. `deposited` always equals
   once per recipient. `memo` is the caller's optional 32-byte pay-run
   reference (`Option<BytesN<32>>`); it is data, not a topic, so the topics are
   the same whether it is `None` or set. `ExecutedMany` covers
-  `execute_many_tokens`. Neither duplicates the per-recipient transfers: join
-  against the token contract's `transfer` events in the same transaction to
-  recover amounts. `ExecutedMany` has no `token` or `total` because a
-  multi-token batch can touch incommensurable assets.
+  `execute_many_tokens` and carries `token_totals` (one `(token, amount)` per
+  token, first-seen order) plus the same `memo` field. Neither duplicates the
+  per-recipient transfers; indexers can reconstruct per-token totals from
+  `ExecutedMany` alone or join against token `transfer` events in the same
+  transaction.
 - **Recurring charges.** `Charged.period_index` is one-based;
   `periods_charged` is the cumulative count, and `remaining` is `null` when the
   authorization is uncapped.

@@ -403,6 +403,9 @@ jobs:
       - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # Transitive deps pulled by soroban-sdk/soroban-env-host (host-side).
+          # Not reachable from deployed no_std WASM contract code.
+          ignore: RUSTSEC-2026-0387,RUSTSEC-2026-0620,RUSTSEC-2026-0649,RUSTSEC-2026-0650,RUSTSEC-2026-0659
 
   # Issue #455: verify that every workflow step that installs Rust uses the
   # channel declared in rust-toolchain.toml. This job reads the file and

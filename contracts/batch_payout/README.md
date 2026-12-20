@@ -36,7 +36,7 @@ capped at `MAX_RECIPIENTS` (40) so the check fits the wasm budget.
 | `execute_equal` | `funder, token, recipients: Vec<Address>, amount_each, only_eoa, memo` | Every line pays `amount_each`; total is `amount_each * count`. No dust. | Echoed in `Receipt` and `Executed` | 1..=`MAX_RECIPIENTS` recipients; `amount_each > 0`; total fits `i128` |
 | `execute_equal_split` | `funder, token, recipients: Vec<Address>, total, only_eoa, memo` | Each line gets `total / count`; the remainder (`< count`) goes to the **last** recipient. Zero lines make no transfer. | Echoed in `EqualSplitReceipt` and `Executed` | 1..=`MAX_RECIPIENTS` recipients; `total > 0` |
 | `execute_weighted` | `funder, token, total, shares: Vec<(Address, u32)>, only_eoa, memo` | Each line but the last gets `mul_bps(total, bps)` (truncated); the **last** gets the rest, so it absorbs up to `count - 1` units of dust. | Echoed in `Receipt` and `Executed` | 1..=`MAX_RECIPIENTS` shares; `total > 0`; every share `> 0` and the shares sum to exactly `10_000` |
-| `execute_many_tokens` | `funder, payments: Vec<MultiTokenPayment>, only_eoa` | Each line pays its own `amount` of its own `token`. No dust. Receipt `total` adds raw amounts across tokens, so it is informational only. | None: no memo argument; `Receipt.memo` is `None` and the event is `ExecutedMany` | 1..=`MAX_RECIPIENTS` lines; every `amount > 0`; total fits `i128` |
+| `execute_many_tokens` | `funder, payments: Vec<MultiTokenPayment>, only_eoa, memo` | Each line pays its own `amount` of its own `token`. No dust. Receipt `total` adds raw amounts across tokens, so it is informational only. | Echoed in `Receipt` and `ExecutedMany` | 1..=`MAX_RECIPIENTS` lines; every `amount > 0`; total fits `i128` |
 | `preview` | `recipients: Vec<Payment>, only_eoa` | Same validation and total as `execute`; moves nothing, emits nothing. | None (`memo` is `None`) | Same as `execute` |
 | `preview_equal` | `recipients: Vec<Address>, total, only_eoa` | Same helper as `execute_equal_split`: returns `amount_each` and `dust`; moves nothing, emits nothing. | None (`memo` is `None`) | Same as `execute_equal_split` |
 
@@ -61,7 +61,7 @@ for the recorded cost of the heavier `execute_weighted` and
    &only_eoa, &memo).
    Or: client.execute_weighted(&funder, &token, &total, &shares, &only_eoa,
    &memo) splits `total` by basis points.
-   Or: client.execute_many_tokens(&funder, &payments, &only_eoa) pays each line
+   Or: client.execute_many_tokens(&funder, &payments, &only_eoa, &memo) pays each line
    from its own token.
 3. If any transfer fails (for example, insufficient balance), the host reverts
    the whole call: no recipient keeps a payment and no receipt is emitted.

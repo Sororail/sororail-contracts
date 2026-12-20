@@ -81,17 +81,11 @@ impl BatchPayoutContract {
         memo: Option<BytesN<32>>,
     ) -> Result<Receipt, Error> {
         let count = Self::check_size(&recipients)?;
-        let contract_address = env.current_contract_address();
-
-        let mut total: i128 = 0;
-        for payment in recipients.iter() {
-            auth::require_distinct(&payment.to, &contract_address)?;
-            if only_eoa && is_contract_addr(&env, &payment.to) {
-                return Err(Error::BatchRecipientIsContract);
-            }
-            math::require_positive(payment.amount)?;
-            total = math::add(total, payment.amount)?;
-        }
+        let total = Self::validate_payment_lines(
+            &env,
+            only_eoa,
+            recipients.iter().map(|p| (p.to, p.amount)),
+        )?;
 
         funder.require_auth();
 
@@ -303,41 +297,60 @@ impl BatchPayoutContract {
     /// When `only_eoa` is `true`, every recipient must be a Stellar account
     /// address. `BatchRecipientIsContract` is returned for the first recipient
     /// that fails that check.
+    ///
+    /// `memo` is echoed in the [`Receipt`] and the `ExecutedMany` event; see
+    /// [`Self::execute`].
     pub fn execute_many_tokens(
         env: Env,
         funder: Address,
         payments: Vec<MultiTokenPayment>,
         only_eoa: bool,
+        memo: Option<BytesN<32>>,
     ) -> Result<Receipt, Error> {
         let count = Self::check_size_multi(&payments)?;
-        let contract_address = env.current_contract_address();
-
-        let mut total: i128 = 0;
-        for payment in payments.iter() {
-            auth::require_distinct(&payment.to, &contract_address)?;
-            if only_eoa && is_contract_addr(&env, &payment.to) {
-                return Err(Error::BatchRecipientIsContract);
-            }
-            math::require_positive(payment.amount)?;
-            total = math::add(total, payment.amount)?;
-        }
+        let total = Self::validate_payment_lines(
+            &env,
+            only_eoa,
+            payments.iter().map(|p| (p.to, p.amount)),
+        )?;
 
         funder.require_auth();
 
+        let mut token_totals: Vec<(Address, i128)> = Vec::new(&env);
         for payment in payments.iter() {
             token::TokenClient::new(&env, &payment.token).transfer(
                 &funder,
                 &payment.to,
                 &payment.amount,
             );
+            let mut found = false;
+            let mut next: Vec<(Address, i128)> = Vec::new(&env);
+            for (token, t) in token_totals.iter() {
+                if token == payment.token {
+                    next.push_back((token, math::add(t, payment.amount)?));
+                    found = true;
+                } else {
+                    next.push_back((token, t));
+                }
+            }
+            if !found {
+                next.push_back((payment.token.clone(), payment.amount));
+            }
+            token_totals = next;
         }
 
         let receipt = Receipt {
             count,
             total,
-            memo: None,
+            memo: memo.clone(),
         };
-        events::ExecutedMany { funder, count }.publish(&env);
+        events::ExecutedMany {
+            funder,
+            count,
+            token_totals,
+            memo,
+        }
+        .publish(&env);
         Ok(receipt)
     }
 
@@ -360,16 +373,11 @@ impl BatchPayoutContract {
     /// a contract-address recipient.
     pub fn preview(env: Env, recipients: Vec<Payment>, only_eoa: bool) -> Result<Receipt, Error> {
         let count = Self::check_size(&recipients)?;
-        let contract_address = env.current_contract_address();
-        let mut total: i128 = 0;
-        for payment in recipients.iter() {
-            auth::require_distinct(&payment.to, &contract_address)?;
-            if only_eoa && is_contract_addr(&env, &payment.to) {
-                return Err(Error::BatchRecipientIsContract);
-            }
-            math::require_positive(payment.amount)?;
-            total = math::add(total, payment.amount)?;
-        }
+        let total = Self::validate_payment_lines(
+            &env,
+            only_eoa,
+            recipients.iter().map(|p| (p.to, p.amount)),
+        )?;
         Ok(Receipt {
             count,
             total,
@@ -386,6 +394,28 @@ impl BatchPayoutContract {
 
     fn check_size_multi(payments: &Vec<MultiTokenPayment>) -> Result<u32, Error> {
         Self::check_size_of(payments.len())
+    }
+
+    /// Validates each payout line and returns the summed amount.
+    ///
+    /// Shared by `execute`, `preview`, and `execute_many_tokens` so they cannot
+    /// drift in validation or error order.
+    fn validate_payment_lines(
+        env: &Env,
+        only_eoa: bool,
+        lines: impl Iterator<Item = (Address, i128)>,
+    ) -> Result<i128, Error> {
+        let contract_address = env.current_contract_address();
+        let mut total: i128 = 0;
+        for (to, amount) in lines {
+            auth::require_distinct(&to, &contract_address)?;
+            if only_eoa && is_contract_addr(env, &to) {
+                return Err(Error::BatchRecipientIsContract);
+            }
+            math::require_positive(amount)?;
+            total = math::add(total, amount)?;
+        }
+        Ok(total)
     }
 
     /// Rejects this contract's own address and, when `only_eoa`, any contract
