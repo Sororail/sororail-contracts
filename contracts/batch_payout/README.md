@@ -22,6 +22,7 @@ capped at `MAX_RECIPIENTS` (40) so the check fits the wasm budget.
 | `execute_equal` | funder | Pays the same `amount_each` of one token to every recipient atomically. |
 | `execute_equal_split` | funder | Splits a `total` of one token evenly across recipients atomically. |
 | `execute_weighted` | funder | Splits a `total` of one token by basis-point shares atomically. |
+| `preview_weighted` | anyone | Returns weighted payout amounts in input order without transferring. |
 | `execute_many_tokens` | funder | Pays a list of `MultiTokenPayment { token, to, amount }` entries atomically. |
 | `preview` | anyone | Validates a single-token batch and returns its total without transferring. |
 | `preview_equal` | anyone | Computes the `execute_equal_split` result without transferring. |

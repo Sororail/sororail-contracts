@@ -193,6 +193,8 @@ Scheduled release against a schedule, with a cliff.
 
 #### `recurring`
 
+- `set_max_amount(max_amount: Option<i128>)` — payer only; sets or clears the `update_amount` ceiling. A ceiling must be positive and at least the current or pending amount.
+
 Pull-based authorization for subscriptions. The payer authorizes a cap and cadence; the payee pulls within it.
 
 - `authorize(payer, payee, token, amount_per_period, period_seconds, max_periods: Option<u32>)` — rejects `payer == payee` with `IdenticalParties`, and fails fast with `RecurringInsufficientAllowance` when the payer's current allowance to the contract is below `amount_per_period * max_periods` (or one `amount_per_period` if uncapped); the payer must `approve` first, and the allowance can still change afterwards
@@ -207,6 +209,8 @@ Pull-based authorization for subscriptions. The payer authorizes a cap and caden
 - The pull works through the token's allowance: the payer `approve`s this contract as spender and `charge` uses `transfer_from`. The contract holds no funds, and revoking the allowance stops charges without touching the contract.
 
 #### `batch_payout`
+
+- `preview_weighted(total, shares, only_eoa)` — returns weighted payout amounts in input order, using the same validation and last-recipient dust rule as execution, without transfers.
 
 One transaction, many recipients. The payroll primitive.
 

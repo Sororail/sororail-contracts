@@ -1101,9 +1101,6 @@ fn update_amount_respects_max_amount_cap() {
     let expiry = env.ledger().sequence() + 100_000;
     token.approve(&payer, &client.address, &MINT, &expiry);
 
-    // Create authorization with max_amount constraint
-    // Note: This would need to be added to the authorize method
-    // For now, we can test that trying to exceed a constraint fails
     let max_amount = AMOUNT * 2;
     client.authorize(
         &payer,
@@ -1115,9 +1112,27 @@ fn update_amount_respects_max_amount_cap() {
         &None,
     );
 
-    // For testing, we'd need update_amount to check against max_amount
-    // This is a placeholder test
-    assert!(true);
+    client.set_max_amount(&Some(max_amount));
+    assert_eq!(client.try_update_amount(&(max_amount + 1)), Err(Ok(Error::InvalidAmount)));
+    assert_eq!(client.try_set_max_amount(&Some(AMOUNT - 1)), Err(Ok(Error::InvalidAmount)));
+}
+
+#[test]
+fn update_amount_rejects_effective_time_overflow() {
+    let f = Fixture::new(None);
+    // Force a valid stored schedule whose next event time cannot fit in u64.
+    f.env.as_contract(&f.client.address, || {
+        let mut authorization: crate::types::Authorization = f
+            .env
+            .storage()
+            .instance()
+            .get(&crate::storage::DataKey::Auth)
+            .unwrap();
+        authorization.next_chargeable_at = u64::MAX - 1;
+        authorization.period_seconds = 2;
+        crate::storage::save(&f.env, &authorization);
+    });
+    assert_eq!(f.client.try_update_amount(&(AMOUNT * 2)), Err(Ok(Error::InvalidTimeRange)));
 }
 
 #[test]
