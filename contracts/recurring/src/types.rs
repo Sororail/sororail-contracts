@@ -1,4 +1,16 @@
 use soroban_sdk::{contracttype, Address};
+
+/// Single-value lifecycle status of a recurring authorization.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Status {
+    Active,
+    Due,
+    Paused,
+    Cancelled,
+    Exhausted,
+    Expired,
+}
 use sororail_common::math;
 
 /// A recurring pull authorization. One per deployed contract instance.

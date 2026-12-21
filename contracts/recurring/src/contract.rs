@@ -1,7 +1,7 @@
 use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
 use sororail_common::{auth, math, time, Error};
 
-use crate::{events, storage, types::Authorization};
+use crate::{events, storage, types::{Authorization, Status}};
 
 fn charge_one_period(
     env: &Env,
@@ -33,6 +33,13 @@ fn charge_one_period(
     // Compare `escrow::pay`, where persisting state before the token call
     // serves reentrancy protection specifically.
     authorization.total_charged = math::add(authorization.total_charged, amount)?;
+    // Apply pending amount if one was scheduled before the single save.
+    let pending_amount_applied = if let Some(pending) = authorization.pending_amount_per_period.take() {
+        authorization.amount_per_period = pending;
+        true
+    } else {
+        false
+    };
     storage::save(env, authorization);
 
     token::TokenClient::new(env, &authorization.token).transfer_from(
@@ -42,20 +49,14 @@ fn charge_one_period(
         &amount,
     );
 
-    // Apply pending amount if one was scheduled.
-    if let Some(pending) = authorization.pending_amount_per_period.take() {
-        authorization.amount_per_period = pending;
-        storage::save(env, &authorization);
-    }
-
     events::Charged {
         payee: authorization.payee.clone(),
         payer: authorization.payer.clone(),
         amount,
-        period_index: authorization.periods_charged,
         periods_charged: authorization.periods_charged,
         next_chargeable_at: authorization.next_chargeable_at,
         remaining: authorization.remaining_periods(),
+        pending_amount_applied,
     }
     .publish(env);
     Ok(amount)
@@ -443,6 +444,30 @@ impl RecurringContract {
         parties.push_back(authorization.payer);
         parties.push_back(authorization.payee);
         Ok(parties)
+    }
+
+    /// Returns the single-value lifecycle status of the authorization.
+    pub fn status(env: Env) -> Result<Status, Error> {
+        let authorization = storage::load_view(&env)?;
+        let now = env.ledger().timestamp();
+        if authorization.cancelled {
+            return Ok(Status::Cancelled);
+        }
+        if authorization.is_paused() {
+            return Ok(Status::Paused);
+        }
+        if authorization.is_exhausted() {
+            return Ok(Status::Exhausted);
+        }
+        if let Some(until) = authorization.valid_until {
+            if now >= until {
+                return Ok(Status::Expired);
+            }
+        }
+        if now >= authorization.next_chargeable_at {
+            return Ok(Status::Due);
+        }
+        Ok(Status::Active)
     }
 }
 
