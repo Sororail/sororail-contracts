@@ -64,10 +64,9 @@ pub struct Receipt {
     pub count: u32,
     /// The sum actually moved.
     ///
-    /// For `execute_many_tokens` this is the sum of raw amounts across all
-    /// tokens; the values are incommensurable when tokens have different
-    /// denominators, so treat this field as informational rather than
-    /// financially significant.
+    /// For `execute_many_tokens` this is always `0` because summing amounts
+    /// across different tokens is meaningless. Use the `token_totals` field
+    /// in the `ExecutedMany` event for per-token sums.
     pub total: i128,
     /// The caller's per-batch reference, echoed back unchanged (#428).
     ///
