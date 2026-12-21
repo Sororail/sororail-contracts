@@ -131,7 +131,7 @@ impl StreamContract {
         destination: Address,
         amount: Option<i128>,
     ) -> Result<i128, Error> {
-        auth::require_distinct(&destination, &env.current_contract_address())?;
+        auth::require_not_self(&env, &destination)?;
         let stream = storage::load(&env)?;
         Self::withdraw_into(&env, stream, &destination, amount)
     }

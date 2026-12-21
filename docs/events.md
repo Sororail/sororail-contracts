@@ -9,6 +9,43 @@ The table below is checked against the pinned event list in
 `tests/tests/event_topics.rs` by `scripts/check_event_docs.sh`, which CI runs.
 If you add, rename or remove an event, update all three in the same PR.
 
+## Entry-point emission matrix
+
+The following matrix lists every contract entry point that emits an event.
+Views and `bump`/preview helpers are intentionally omitted because they emit
+nothing. Token transfer events emitted by the token contract are not included.
+
+| Contract | Entry point | Events emitted |
+| --- | --- | --- |
+| `escrow` | `init` | `Created` |
+| `escrow` | `fund` | `Funded` |
+| `escrow` | `release` | `Released` or `Refunded` |
+| `escrow` | `refund` | `Refunded` |
+| `escrow` | `dispute` | `Disputed` |
+| `escrow` | `resolve` | `Resolved`, `Released` or `Refunded` |
+| `escrow` | `resolve_timeout` | `Refunded` |
+| `escrow` | `cancel` | `Cancelled`, `Refunded` |
+| `escrow` | `extend_deadline` | `DeadlineExtended` |
+| `stream` | `create` | `Created` |
+| `stream` | `withdraw`, `withdraw_to` | `Withdrawn` |
+| `stream` | `cancel` | `Cancelled` |
+| `stream` | `top_up` | `ToppedUp` |
+| `stream` | `top_up_from` | `ToppedUpFrom` |
+| `stream` | `extend` | `Extended` |
+| `stream` | `transfer_recipient` | `RecipientTransferred` |
+| `vesting` | `create` | `Created` |
+| `vesting` | `claim`, `claim_amount` | `Claimed` |
+| `vesting` | `revoke` | `Revoked` |
+| `vesting` | `transfer_beneficiary` | `BeneficiaryTransferred` |
+| `recurring` | `authorize` | `Authorized` |
+| `recurring` | `charge`, `charge_up_to` | `Charged` |
+| `recurring` | `cancel` | `Cancelled` |
+| `recurring` | `update_amount` | `AmountUpdated` |
+| `recurring` | `pause` | `Paused` |
+| `recurring` | `resume` | `Resumed` |
+| `batch_payout` | `execute`, `execute_equal`, `execute_equal_split`, `execute_weighted` | `Executed` |
+| `batch_payout` | `execute_many_tokens` | `ExecutedMany` |
+
 ## Topic scheme
 
 Every event emits topics in this order:

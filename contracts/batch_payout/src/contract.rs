@@ -443,9 +443,8 @@ impl BatchPayoutContract {
     /// address. Shared by `execute_equal`, `execute_equal_split` and
     /// `preview_equal`.
     fn check_recipients(env: &Env, recipients: &Vec<Address>, only_eoa: bool) -> Result<(), Error> {
-        let contract_address = env.current_contract_address();
         for to in recipients.iter() {
-            auth::require_distinct(&to, &contract_address)?;
+            auth::require_not_self(env, &to)?;
             if only_eoa && is_contract_addr(env, &to) {
                 return Err(Error::BatchRecipientIsContract);
             }

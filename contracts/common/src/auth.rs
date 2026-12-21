@@ -12,7 +12,7 @@
 //! [`require_auth_either_opt`] when the second party is optional. These guards
 //! compare stored addresses directly, without allocating an allow-list.
 
-use soroban_sdk::Address;
+use soroban_sdk::{Address, Env};
 
 use crate::Error;
 
@@ -33,6 +33,23 @@ pub fn require(cond: bool, err: Error) -> Result<(), Error> {
 #[inline]
 pub fn require_distinct(a: &Address, b: &Address) -> Result<(), Error> {
     require(a != b, Error::IdenticalParties)
+}
+
+/// Rejects an address that names the currently executing contract.
+///
+/// Contract addresses are valid Soroban addresses, so callers must use this
+/// guard when an entry point accepts a destination, token, or recipient that
+/// must never be the contract itself.
+#[inline]
+pub fn require_not_self(env: &Env, address: &Address) -> Result<(), Error> {
+    require_distinct(address, &env.current_contract_address())
+}
+
+/// Requires that `caller` is `expected`, then requires its authorization.
+pub fn require_auth_as(caller: &Address, expected: &Address) -> Result<(), Error> {
+    require(caller == expected, Error::Unauthorized)?;
+    caller.require_auth();
+    Ok(())
 }
 
 /// Requires that `caller` is either `a` or `b`, then requires its authorization.
@@ -139,6 +156,17 @@ mod tests {
             assert!(require_auth_either(&addr_a, &addr_a, &addr_b).is_ok());
             assert!(require_auth_either(&addr_b, &addr_a, &addr_b).is_ok());
             assert!(require_auth_either(&other, &addr_a, &addr_b).is_err());
+        });
+    }
+
+    #[test]
+    fn test_require_not_self() {
+        let env = Env::default();
+        let id = env.register(AuthTestHost, ());
+        let other = Address::generate(&env);
+        env.as_contract(&id, || {
+            assert!(require_not_self(&env, &other).is_ok());
+            assert_eq!(require_not_self(&env, &id), Err(Error::IdenticalParties));
         });
     }
 }
