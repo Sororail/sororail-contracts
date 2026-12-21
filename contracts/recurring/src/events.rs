@@ -33,6 +33,8 @@ pub struct Charged {
     pub next_chargeable_at: u64,
     /// Charges still permitted under the authorization cap, if capped.
     pub remaining: Option<u32>,
+    /// True when a scheduled `pending_amount_per_period` took effect during this charge.
+    pub pending_amount_applied: bool,
 }
 
 /// A catch-up call completed. The individual [`Charged`] events remain

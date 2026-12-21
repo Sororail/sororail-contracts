@@ -385,6 +385,7 @@ fn charge_emits_the_charged_event() {
         periods_charged: 1,
         next_chargeable_at: START + PERIOD * 2,
         remaining: None,
+        pending_amount_applied: false,
     };
     // The contract emits `authorized` at setup and `charged` here -- take the last one.
     let all = f.env.events().all().filter_by_contract(&f.client.address);
@@ -560,6 +561,7 @@ fn charge_up_to_emits_each_period_index_and_remaining_cap() {
             periods_charged: period_index,
             next_chargeable_at: START + PERIOD * (u64::from(period_index) + 1),
             remaining,
+            pending_amount_applied: false,
         };
         assert_eq!(
             &events[event_index + 1],

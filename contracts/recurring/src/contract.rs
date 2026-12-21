@@ -34,9 +34,12 @@ fn charge_one_period(
     // serves reentrancy protection specifically.
     authorization.total_charged = math::add(authorization.total_charged, amount)?;
     // Apply pending amount if one was scheduled before the single save.
-    if let Some(pending) = authorization.pending_amount_per_period.take() {
+    let pending_amount_applied = if let Some(pending) = authorization.pending_amount_per_period.take() {
         authorization.amount_per_period = pending;
-    }
+        true
+    } else {
+        false
+    };
     storage::save(env, authorization);
 
     token::TokenClient::new(env, &authorization.token).transfer_from(
@@ -53,6 +56,7 @@ fn charge_one_period(
         periods_charged: authorization.periods_charged,
         next_chargeable_at: authorization.next_chargeable_at,
         remaining: authorization.remaining_periods(),
+        pending_amount_applied,
     }
     .publish(env);
     Ok(amount)
