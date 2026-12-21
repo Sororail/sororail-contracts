@@ -403,15 +403,6 @@ impl RecurringContract {
         Ok(storage::load_view(&env)?.remaining_periods())
     }
 
-    /// Charges still permitted under the cap, if there is one.
-    ///
-    /// Same value as `remaining_periods`; paired with `charges_made` so that
-    /// `charges_made + charges_remaining == max_periods` for capped
-    /// authorizations.
-    pub fn charges_remaining(env: Env) -> Result<Option<u32>, Error> {
-        Ok(storage::load_view(&env)?.remaining_periods())
-    }
-
     /// How many charges have been taken so far.
     pub fn charges_made(env: Env) -> Result<u32, Error> {
         Ok(storage::load_view(&env)?.periods_charged)
