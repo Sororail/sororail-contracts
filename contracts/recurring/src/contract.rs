@@ -33,6 +33,10 @@ fn charge_one_period(
     // Compare `escrow::pay`, where persisting state before the token call
     // serves reentrancy protection specifically.
     authorization.total_charged = math::add(authorization.total_charged, amount)?;
+    // Apply pending amount if one was scheduled before the single save.
+    if let Some(pending) = authorization.pending_amount_per_period.take() {
+        authorization.amount_per_period = pending;
+    }
     storage::save(env, authorization);
 
     token::TokenClient::new(env, &authorization.token).transfer_from(
@@ -41,12 +45,6 @@ fn charge_one_period(
         &authorization.payee,
         &amount,
     );
-
-    // Apply pending amount if one was scheduled.
-    if let Some(pending) = authorization.pending_amount_per_period.take() {
-        authorization.amount_per_period = pending;
-        storage::save(env, &authorization);
-    }
 
     events::Charged {
         payee: authorization.payee.clone(),
