@@ -27,8 +27,6 @@ pub struct Charged {
     pub payee: Address,
     pub payer: Address,
     pub amount: i128,
-    /// One-based ordinal of this successful charge within the authorization.
-    pub period_index: u32,
     /// How many charges have now been taken.
     pub periods_charged: u32,
     /// When the next charge becomes available.

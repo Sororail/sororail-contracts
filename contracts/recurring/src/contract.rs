@@ -50,7 +50,6 @@ fn charge_one_period(
         payee: authorization.payee.clone(),
         payer: authorization.payer.clone(),
         amount,
-        period_index: authorization.periods_charged,
         periods_charged: authorization.periods_charged,
         next_chargeable_at: authorization.next_chargeable_at,
         remaining: authorization.remaining_periods(),
