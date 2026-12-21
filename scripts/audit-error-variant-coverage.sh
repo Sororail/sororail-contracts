@@ -41,7 +41,7 @@ fail=0
 # Only count references inside the test corpus so module docs naming a dead
 # variant cannot satisfy the check (the *NotFound example in issue #52).
 mapfile -t test_files < <(
-  find tests contracts -type f \( -name '*test*.rs' -o -path '*/tests/*.rs' -o -name 'test.rs' \) -print
+  find tests contracts -type f \( -name '*test*.rs' -o -path '*/tests/*.rs' -o -path '*/test/*.rs' -o -name 'test.rs' \) -print
 )
 if [ "${#test_files[@]}" -eq 0 ]; then
   echo "audit-error-variant-coverage: no test files found" >&2
