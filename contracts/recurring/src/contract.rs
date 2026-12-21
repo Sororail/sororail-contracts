@@ -1,7 +1,7 @@
 use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
 use sororail_common::{auth, math, time, Error};
 
-use crate::{events, storage, types::Authorization};
+use crate::{events, storage, types::{Authorization, Status}};
 
 fn charge_one_period(
     env: &Env,
@@ -444,6 +444,30 @@ impl RecurringContract {
         parties.push_back(authorization.payer);
         parties.push_back(authorization.payee);
         Ok(parties)
+    }
+
+    /// Returns the single-value lifecycle status of the authorization.
+    pub fn status(env: Env) -> Result<Status, Error> {
+        let authorization = storage::load_view(&env)?;
+        let now = env.ledger().timestamp();
+        if authorization.cancelled {
+            return Ok(Status::Cancelled);
+        }
+        if authorization.is_paused() {
+            return Ok(Status::Paused);
+        }
+        if authorization.is_exhausted() {
+            return Ok(Status::Exhausted);
+        }
+        if let Some(until) = authorization.valid_until {
+            if now >= until {
+                return Ok(Status::Expired);
+            }
+        }
+        if now >= authorization.next_chargeable_at {
+            return Ok(Status::Due);
+        }
+        Ok(Status::Active)
     }
 }
 
