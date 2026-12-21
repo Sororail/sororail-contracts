@@ -290,9 +290,9 @@ impl BatchPayoutContract {
     /// All validation happens before any money moves, so an invalid line is
     /// rejected without a partial payout ever being attempted.
     ///
-    /// Because the payments span different tokens, the receipt `total` is the
-    /// arithmetic sum of all raw amounts regardless of token denominations; it
-    /// is provided for reference only and should not be compared across tokens.
+    /// Because the payments span different tokens, the receipt `total` is set
+    /// to `0` as summing amounts across different tokens is meaningless. Use
+    /// the `token_totals` field in the `ExecutedMany` event for per-token sums.
     ///
     /// When `only_eoa` is `true`, every recipient must be a Stellar account
     /// address. `BatchRecipientIsContract` is returned for the first recipient
@@ -308,7 +308,8 @@ impl BatchPayoutContract {
         memo: Option<BytesN<32>>,
     ) -> Result<Receipt, Error> {
         let count = Self::check_size_multi(&payments)?;
-        let total = Self::validate_payment_lines(
+        // Validate payments without summing (meaningless for multi-token)
+        Self::validate_payment_lines_no_sum(
             &env,
             only_eoa,
             payments.iter().map(|p| (p.to, p.amount)),
@@ -341,7 +342,7 @@ impl BatchPayoutContract {
 
         let receipt = Receipt {
             count,
-            total,
+            total: 0, // Set to 0 as summing different tokens is meaningless
             memo: memo.clone(),
         };
         events::ExecutedMany {
@@ -416,6 +417,26 @@ impl BatchPayoutContract {
             total = math::add(total, amount)?;
         }
         Ok(total)
+    }
+
+    /// Validates each payout line without summing (for multi-token batches).
+    ///
+    /// Used by `execute_many_tokens` where summing amounts across different
+    /// tokens is meaningless.
+    fn validate_payment_lines_no_sum(
+        env: &Env,
+        only_eoa: bool,
+        lines: impl Iterator<Item = (Address, i128)>,
+    ) -> Result<(), Error> {
+        let contract_address = env.current_contract_address();
+        for (to, amount) in lines {
+            auth::require_distinct(&to, &contract_address)?;
+            if only_eoa && is_contract_addr(env, &to) {
+                return Err(Error::BatchRecipientIsContract);
+            }
+            math::require_positive(amount)?;
+        }
+        Ok(())
     }
 
     /// Rejects this contract's own address and, when `only_eoa`, any contract
