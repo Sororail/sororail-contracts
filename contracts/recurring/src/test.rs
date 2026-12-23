@@ -1342,7 +1342,7 @@ fn pause_shifts_the_schedule_but_not_valid_until() {
     f.at(START + PERIOD * 3);
     assert_eq!(f.client.charge(), AMOUNT);
     assert_eq!(f.client.charges_made(), 1);
-    assert_eq!(f.client.charges_remaining(), Some(2));
+    assert_eq!(f.client.remaining_periods(), Some(2));
 
     // day 120 would be the next slot, but valid_until is day 105.
     f.at(START + PERIOD * 4);
@@ -1351,7 +1351,7 @@ fn pause_shifts_the_schedule_but_not_valid_until() {
 
     // The two remaining cap slots are lost, not carried past the expiry.
     assert_eq!(f.client.charges_made(), 1);
-    assert_eq!(f.client.charges_remaining(), Some(2));
+    assert_eq!(f.client.remaining_periods(), Some(2));
 }
 
 // ---- allowance sanity check on authorize ----
@@ -1552,25 +1552,24 @@ fn the_allowance_can_still_shrink_after_authorize() {
     assert_eq!(f.client.total_charged(), 0);
 }
 
-// ---- charges_made / charges_remaining ----
+// ---- charges_made / remaining_periods ----
 
 #[test]
 fn charges_made_plus_remaining_equals_the_cap() {
     let f = Fixture::new(Some(3));
     let cap = 3u32;
     assert_eq!(f.client.charges_made(), 0);
-    assert_eq!(f.client.charges_remaining(), Some(cap));
+    assert_eq!(f.client.remaining_periods(), Some(cap));
 
     for i in 1..=cap {
         f.at(START + PERIOD * u64::from(i) * 2);
         f.client.charge();
         let made = f.client.charges_made();
         assert_eq!(made, i);
-        let remaining = f.client.charges_remaining().unwrap();
+        let remaining = f.client.remaining_periods().unwrap();
         assert_eq!(made + remaining, cap);
-        assert_eq!(f.client.remaining_periods(), Some(remaining));
     }
-    assert_eq!(f.client.charges_remaining(), Some(0));
+    assert_eq!(f.client.remaining_periods(), Some(0));
     assert_eq!(f.client.try_charge(), Err(Ok(Error::RecurringExhausted)));
 }
 
@@ -1580,17 +1579,16 @@ fn charges_made_counts_for_uncapped_authorizations() {
     f.at(START + PERIOD * 2);
     f.client.charge_up_to(&2);
     assert_eq!(f.client.charges_made(), 2);
-    assert_eq!(f.client.charges_remaining(), None);
     assert_eq!(f.client.remaining_periods(), None);
 }
 
 #[test]
-fn charges_views_error_before_authorize() {
+fn charge_counter_views_error_before_authorize() {
     let env = Env::default();
     env.mock_all_auths();
     let c = RecurringContractClient::new(&env, &env.register(RecurringContract, ()));
     assert_eq!(c.try_charges_made(), Err(Ok(Error::NotInitialized)));
-    assert_eq!(c.try_charges_remaining(), Err(Ok(Error::NotInitialized)));
+    assert_eq!(c.try_remaining_periods(), Err(Ok(Error::NotInitialized)));
     assert_eq!(c.try_total_charged(), Err(Ok(Error::NotInitialized)));
 }
 

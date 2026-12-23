@@ -27,7 +27,7 @@ first payment is never available until one full period after authorization.
 | `charge_up_to` | payee | Pulls up to the requested number of elapsed periods. |
 | `pause`, `resume` | payer | Pauses charging; `charge` fails with `RecurringPaused`. Paused time shifts the schedule later by the length of the pause. |
 | `cancel` | payer or payee | Stops future charges. Revoking the token allowance also stops them. |
-| `next_chargeable_at`, `is_chargeable`, `remaining_periods`, `charges_remaining`, `charges_made`, `total_charged` | anyone | Reads the schedule, what is still allowed, how many charges were taken and the cumulative amount charged. |
+| `next_chargeable_at`, `is_chargeable`, `remaining_periods`, `charges_made`, `total_charged` | anyone | Reads the schedule, what is still allowed, how many charges were taken and the cumulative amount charged. |
 | `bump`, `get` | anyone | Extends TTL; reads the full authorization record. |
 
 ## Example flow

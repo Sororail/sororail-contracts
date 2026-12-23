@@ -203,7 +203,7 @@ Pull-based authorization for subscriptions. The payer authorizes a cap and caden
 - `pause()` / `resume()` — payer only; `charge` and `charge_up_to` fail with `RecurringPaused` while paused. Paused time shifts the schedule: `resume` moves `next_chargeable_at` later by the length of the pause. Both emit events (`Paused`, `Resumed`)
 - `cancel(caller)` — callable by either party, effective immediately
 - `next_chargeable_at()` — view
-- `total_charged()`, `charges_made()`, `charges_remaining()` — views; `charges_made + charges_remaining == max_periods` for capped authorizations
+- `total_charged()`, `charges_made()`, `remaining_periods()` — views; `charges_made + remaining_periods == max_periods` for capped authorizations
 - Authorization is non-retroactive: the first payment cannot be taken until one full period after `authorize`. `charge` forfeits missed periods and restarts the cadence from the moment it lands. `charge_up_to` is an explicit opt-in to catch up only fully elapsed scheduled periods, with a caller-provided maximum per call; it never charges a partial initial period.
 - A keeper can poll `is_chargeable` and call either charge entry point. The one-payment `charge` is appropriate when missed periods should be forfeited; `charge_up_to` is for operators who intentionally want bounded catch-up after downtime. See [`docs/recurring-keepers.md`](docs/recurring-keepers.md) for retry and fee guidance.
 - The pull works through the token's allowance: the payer `approve`s this contract as spender and `charge` uses `transfer_from`. The contract holds no funds, and revoking the allowance stops charges without touching the contract.
